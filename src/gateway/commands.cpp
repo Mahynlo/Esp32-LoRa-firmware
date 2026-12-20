@@ -5,6 +5,7 @@
 
 #include "gateway_config.h"
 #include "remote_motor.h"
+#include "screen.h"
 
 namespace {
 
@@ -69,6 +70,7 @@ CommandResult handle(const uint8_t* payload, size_t length) {
   if (strcmp(action, "motor") == 0 && doc["value"].is<bool>()) {
     bool on = doc["value"];
     Serial.printf("[cmd] Motor: %s (enviando al nodo por LoRa)\n", on ? "encender" : "apagar");
+    screen::motorCommand(on);
     remote_motor::Result result = remote_motor::set(on);
     if (!result.ok) {
       Serial.printf("[cmd] Motor: %s\n", result.error);

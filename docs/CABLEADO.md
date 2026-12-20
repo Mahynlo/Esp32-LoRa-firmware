@@ -1,13 +1,14 @@
-# Cableado ESP32 + LoRa DX-LR30 + Relé HL-52S
+# Cableado ESP32 + LoRa DX-LR30 + Relé HL-52S + LCD 16×2 I2C
 
-Hardware de los dos equipos: el **gateway** (ESP32 + LoRa, con Wi-Fi) y el **nodo** del motor (ESP32 + LoRa + relé): modelo de cada placa, pines usados, colores de cable por conexión, alimentación, configuración de software y verificaciones.
+Hardware de los dos equipos: el **gateway** (ESP32 + LoRa, con Wi-Fi) y el **nodo** del motor (ESP32 + LoRa + relé), cada uno con una **pantalla LCD 16×2 por I2C** opcional: modelo de cada placa, pines usados, colores de cable por conexión, alimentación, configuración de software y verificaciones.
 
 > **Resumen**
 > - **MCU:** ESP32 DevKit de 30 pines (módulo ESP32-WROOM-32) sobre un shield de expansión con jack DC.
 > - **Radio:** DX-LR30-900M22S (Semtech SX1262) en adaptador **DX-PJ27-V1.2**, por **SPI**.
 > - **Relés:** módulo **HL-52S V1.0** de 2 canales, activo en bajo, con optoacopladores.
+> - **Pantalla (opcional):** LCD **16×2** con módulo I2C **PCF8574**: 4 cables, datos por **D21 (SDA)** y **D22 (SCL)**, alimentada a **5 V**. Sin ella el equipo funciona igual.
 > - **Alimentación del LoRa:** 3.3 V (medido: **3.27 V** en el pin VCC del shield, jumper JUMP en 3.3V).
-> - **Cables:** dupont hembra–hembra en tiras; colores definidos abajo. **Rojo = 3.3 V, negro = GND, naranja con etiqueta "5V" = 5 V del relé.**
+> - **Cables:** dupont hembra–hembra en tiras; colores definidos abajo. **Rojo = 3.3 V, negro = GND, naranja con etiqueta "5V" = 5 V (JD-VCC del relé y VCC de la LCD), café = GND de la LCD.**
 
 ---
 
@@ -87,6 +88,23 @@ Conector del DX-PJ27, visto con la serigrafía de frente y el conector a la dere
 | Bloque de alimentación | `JD-VCC  VCC  GND` (con jumper amarillo de fábrica) |
 | Bornes de potencia | NO / COM / NC por relé |
 
+### 1.5 Pantalla LCD 16×2 con módulo I2C
+
+La pantalla trae soldado atrás un módulo **PCF8574**: un expansor que recibe los datos por **I2C** (2 cables: SDA y SCL) y maneja los 16 pines de la LCD. Por eso se conecta con solo 4 cables.
+
+| Característica | Detalle |
+|---|---|
+| Pantalla | LCD de caracteres **16×2** (controlador HD44780 o compatible), luz de fondo |
+| Módulo I2C | **PCF8574T** (dirección **0x27**) o **PCF8574AT** (dirección **0x3F**). El firmware la detecta sola |
+| Conector | 4 pines: `GND  VCC  SDA  SCL` |
+| Alimentación | **5 V**. A 3.3 V la mayoría casi no muestra texto |
+| Consumo | ~20–30 mA con la luz de fondo encendida |
+| Velocidad I2C | 100 kHz (máximo del PCF8574) |
+| Contraste | Perilla azul (potenciómetro) del módulo I2C |
+| Luz de fondo | Jumper de 2 pines del módulo I2C: quitado = siempre apagada |
+| Pull-ups | El módulo trae resistencias (4.7 kΩ o 10 kΩ) que suben SDA y SCL a su VCC, o sea a **5 V** (ver la nota de la sección 3.4) |
+| Caracteres | Sin acentos ni ñ: el firmware los escribe sin acento ("Senal", "conexion") |
+
 ---
 
 ## 2. Asignación de pines (ESP32)
@@ -104,15 +122,17 @@ Conector del DX-PJ27, visto con la serigrafía de frente y el conector a la dere
 | LoRa RXEN | 32 | D32 | Salida | Switch de RF (manejado por RadioLib) |
 | Relé In1 | 16 | D16 | Salida | Activo en bajo |
 | Relé In2 | 17 | D17 | Salida | Activo en bajo |
+| LCD SDA | 21 | D21 | Bidireccional | Datos I2C (pin SDA por defecto del ESP32) |
+| LCD SCL | 22 | D22 | Salida | Reloj I2C (pin SCL por defecto del ESP32) |
 | LoRa DIO2 | — | — | — | No se conecta |
 
-Libres para uso futuro: D13, D12, D14, D15, D2, D4, D21, D22 y las entradas D34, D35, VP, VN.
+Libres para uso futuro: D13, D12, D14, D15, D2, D4 y las entradas D34, D35, VP, VN. El bus I2C (D21/D22) admite más dispositivos con otra dirección (un sensor, un reloj RTC), conectados en paralelo a los mismos cables.
 
 ---
 
 ## 3. Cableado con colores
 
-Regla general: **rojo = 3.3 V**, **negro = GND**, **naranja suelto con etiqueta "5V" = 5 V** (solo al relé). El naranja de la tira del LoRa es la señal NSS, **no** 5 V.
+Regla general: **rojo = 3.3 V**, **negro = GND**, **naranja suelto con etiqueta "5V" = 5 V** (JD-VCC del relé y VCC de la LCD), **café = GND de la LCD**. El naranja de la tira del LoRa es la señal NSS, **no** 5 V.
 
 ### 3.1 Módulo LoRa → ESP32 (11 cables + DIO2 libre)
 
@@ -145,12 +165,14 @@ Tira superior:  VIN  GND  D13  D12  D14  D27     D26   D25    D33    D32     D35
                  -    -    -    -    -   BLANCO  AZUL  VERDE  VERDE  MORADO   -    -   -   -   -
                                          NRST    BUSY  TXEN   DIO1   RXEN
 
-Tira inferior:  3V3  GND  D15  D2   D4   D16     D17     D5       D18   D19     D21  RX0  TX0  D22  D23
-                 -    -    -    -    -   (relé)  (relé)  NARANJA  GRIS  MORADO   -    -    -    -   AMARILLO
-                                         In1     In2     NSS      SCK   MISO                        MOSI
+Tira inferior:  3V3  GND  D15  D2   D4   D16     D17     D5       D18   D19     D21       RX0  TX0  D22     D23
+                 -    -    -    -    -   (relé)  (relé)  NARANJA  GRIS  MORADO  AMARILLO   -    -   BLANCO  AMARILLO
+                                         In1     In2     NSS      SCK   MISO    LCD SDA             LCD SCL MOSI
 ```
 
-En la tira superior quedan **seguidos morado, verde, verde, azul y blanco** (D32 → D27). En la inferior, **naranja, gris y morado seguidos** (D5, D18, D19), cuatro pines libres y el **amarillo en el último** (D23).
+En la tira superior quedan **seguidos morado, verde, verde, azul y blanco** (D32 → D27). En la inferior, **naranja, gris y morado seguidos** (D5, D18, D19), luego el **amarillo de la LCD** (D21), dos pines libres (RX0, TX0), el **blanco de la LCD** (D22) y el **amarillo del LoRa en el último** (D23).
+
+Hay **dos amarillos** en la tira inferior: el de D21 es suelto (LCD) y el de D23 viene en la tira del LoRa. No intercambiarlos: la LCD no aparece y el LoRa falla la prueba de SPI.
 
 ### 3.3 Relé HL-52S → ESP32 (6 cables) — solo en el nodo
 
@@ -168,6 +190,36 @@ En la tira superior quedan **seguidos morado, verde, verde, azul y blanco** (D32
 
 Por qué así: con el jumper puesto y todo a 5 V, el HIGH de 3.3 V del ESP32 no apaga del todo el optoacoplador y el relé puede quedarse pegado. Separando las alimentaciones, la lógica queda a 3.3 V y las bobinas a 5 V.
 
+### 3.4 LCD 16×2 I2C → ESP32 (4 cables) — opcional, en el gateway y en el nodo
+
+Todos los cables sueltos. El orden del conector del módulo I2C es `GND  VCC  SDA  SCL`.
+
+| Pin del módulo I2C | Color | Conectar a | Notas |
+|---|---|---|---|
+| GND | 🟤 Café (suelto) | GND del bloque de alimentación | |
+| VCC | 🟠 Naranja (suelto, etiqueta **"5V"**) | **5V** del bloque de alimentación | En el nodo, el otro pin 5V (el primero es el JD-VCC del relé) |
+| SDA | 🟡 Amarillo (suelto) | **D21** (fila S) | Datos |
+| SCL | ⚪ Blanco (suelto) | **D22** (fila S) | Reloj |
+
+```
+   Módulo I2C (atrás de la LCD)           ESP32 / shield
+   ┌─────┐
+   │ GND ├──── café ─────────────────▶  GND   (bloque de alimentación)
+   │ VCC ├──── naranja "5V" ─────────▶  5V    (bloque de alimentación)
+   │ SDA ├──── amarillo ─────────────▶  D21   (fila S)
+   │ SCL ├──── blanco ───────────────▶  D22   (fila S)
+   └─────┘
+```
+
+> El shield también tiene un **bloque auxiliar GND / VCC / D21 / D22** (2 filas): sirve como conector I2C. Se pueden usar sus pines **D21, D22 y GND** para la LCD (son los mismos que los de las filas S), pero **no su VCC**: sale al voltaje del jumper JUMP (3.3 V) y ahí ya está el rojo del LoRa. El VCC de la LCD siempre va a un pin **5V**.
+
+**Nota sobre los 5 V en SDA y SCL.** Las resistencias de pull-up del módulo I2C suben SDA y SCL a 5 V, y los GPIO del ESP32 son de 3.3 V. Conectado directo casi siempre funciona (la corriente que entra al ESP32 por esas resistencias es de décimas de miliamperio), pero queda **fuera de especificación**. Opciones:
+
+1. **Convertidor de nivel I2C bidireccional** (módulo de 4 canales con BSS138) entre el ESP32 y la LCD: lado **LV** a 3.3 V, D21 y D22; lado **HV** a 5 V, SDA y SCL de la LCD; los dos GND unidos. Es la opción correcta para la instalación final.
+2. **Directo**, como en la tabla de arriba: válido para pruebas en la mesa.
+
+Quitar las resistencias del módulo y poner pull-ups a 3.3 V no se recomienda: el PCF8574 a 5 V pide al menos 0.7 × 5 V = 3.5 V para leer un "1", y 3.3 V queda justo por debajo.
+
 ---
 
 ## 4. Alimentación
@@ -176,10 +228,12 @@ Por qué así: con el jumper puesto y todo a 5 V, el HIGH de 3.3 V del ESP32 no 
 |---|---|---|
 | VCC del shield (jumper JUMP en 3.3V) | **3.27 V medidos** | ✅ correcto para el LoRa |
 | Pines 3.3V del bloque de alimentación | 3.3 V | alternativa para los rojos |
-| Pines 5V / VIN | 5 V | solo para JD-VCC del relé |
+| Pines 5V del bloque de alimentación (2) | 5 V | uno para JD-VCC del relé y otro para VCC de la LCD |
+| VIN | 5 V | alternativa para JD-VCC del relé |
+| VCC del bloque auxiliar GND/VCC/D21/D22 | igual que JUMP (3.3 V) | rojo del LoRa; **no** para la LCD |
 
 Recomendaciones:
-- Para uso final, alimentar por el **jack DC (6.5–16 V)**: ESP32 + 2 relés + LoRa transmitiendo a 22 dBm superan lo cómodo para el USB de una PC.
+- Para uso final, alimentar por el **jack DC (6.5–16 V)**: ESP32 + 2 relés + LoRa transmitiendo a 22 dBm superan lo cómodo para el USB de una PC (la LCD suma ~30 mA más).
 - Opcional: capacitor de **100–470 µF** entre VCC y GND junto al módulo LoRa, para los picos de corriente al transmitir.
 
 ---
@@ -197,9 +251,11 @@ La tira de 40 cables repite: **café, rojo, naranja, amarillo, verde, azul, mora
 | 6 | verde, azul, morado, gris, blanco, negro | LoRa 2 · tira derecha |
 | 1 | café | repuesto |
 | 6 | rojo, naranja, amarillo, verde, azul, morado | LoRa 2 · tira izquierda |
-| 7 | gris, blanco, negro, café, rojo, naranja, amarillo | sobrante (segundo negro para GND del bloque del relé) |
+| 7 | gris, blanco, negro, café, rojo, naranja, amarillo | segundo negro para GND del bloque del relé; **LCD del nodo**: café, naranja, amarillo y blanco |
 
-Los dos equipos LoRa usan **exactamente los mismos colores en los mismos pines**.
+Los dos equipos LoRa usan **exactamente los mismos colores en los mismos pines**, y las dos LCD también.
+
+Para la **LCD del gateway** quedan sueltos el café y el amarillo que sobran del tramo del relé; el **naranja y el blanco** hay que tomarlos de otra tira, para conservar los mismos colores que en el nodo. No usar el rojo sobrante para los 5 V: rojo es 3.3 V.
 
 ---
 
@@ -207,10 +263,15 @@ Los dos equipos LoRa usan **exactamente los mismos colores en los mismos pines**
 
 Los pines están en `include/pins.h` y los parámetros de radio en `include/lora_config.h` (iguales en los dos firmwares). El protocolo y la seguridad del enlace: [LORA.md](LORA.md).
 
-Dos detalles del hardware que el firmware ya respeta:
+Detalles del hardware que el firmware ya respeta:
 
 - **Radio:** 915 MHz, BW 125 kHz, SF9, CR 4/7, sync word privado, preámbulo 8 y `tcxoVoltage = 0.0` (cristal). Para comunicarse, los dos equipos deben compartir frecuencia, BW, SF, CR y sync word.
 - **Relé sin "clic" al arrancar:** el pin del relé arranca como entrada (alta impedancia = apagado). Para encender se pone en LOW; para apagar se vuelve a entrada, así el relé se suelta por completo tanto con su Vcc a 3,3 V (cableado de la sección 3.3) como a 5 V.
+- **LCD:** el código está en `src/display/` (compartido por los dos firmwares) y usa la librería `marcoschwartz/LiquidCrystal_I2C` (en `lib_deps`). Al arrancar inicia el bus I2C en D21/D22 a 100 kHz (`LCD_SDA_PIN` y `LCD_SCL_PIN` en `include/pins.h`) y **busca la pantalla sola**: primero 0x27 y 0x3F, después el resto de las direcciones del PCF8574. En el monitor serie aparece:
+  - `[lcd] Pantalla 16x2 en la dirección 0x27` → encontrada;
+  - `[lcd] Sin pantalla en el bus I2C (SDA D21, SCL D22): se sigue sin ella` → no está o está mal conectada. El equipo funciona igual.
+
+  Para que no parpadee, solo reescribe los caracteres que cambian. Los tiempos (cambio de página, avisos, desplazamiento) están en `include/common_config.h`; lo que muestra cada equipo, en la [sección 10](#10-qué-muestra-la-pantalla).
 
 ## 7. Verificación
 
@@ -222,7 +283,9 @@ Dos detalles del hardware que el firmware ya respeta:
 - [ ] Tiras del módulo con **rojo/negro en la fila ▶**, sin pines libres a los lados.
 - [ ] Azul de **DIO2** sin conectar, con cinta en la punta.
 - [ ] **Antena conectada** antes de cualquier programa que transmita.
-- [ ] (Relé) Jumper amarillo quitado; naranja "5V" solo en JD-VCC.
+- [ ] (Relé) Jumper amarillo quitado; naranja "5V" en JD-VCC.
+- [ ] (LCD) Café en GND, naranja "5V" en un pin **5V** (no en el VCC del bloque auxiliar), amarillo en **D21** y blanco en **D22**.
+- [ ] El amarillo suelto de la LCD en D21 y el amarillo de la tira del LoRa en D23 (no intercambiados).
 
 ### 7.2 Al encender
 
@@ -248,6 +311,19 @@ Sync word: 0x14 0x24
 
 TXEN y RXEN se confirman con el enlace: si están mal, la radio inicia pero el alcance es casi nulo. Con los dos firmwares cargados, el monitor del gateway muestra `[lora] Nodo del motor conectado` y la app la señal LoRa.
 
+### 7.4 Prueba de la LCD
+
+No hace falta un programa aparte: el firmware normal busca la pantalla al arrancar. Con el monitor serie abierto (115200), presionar EN:
+
+| Resultado | Qué revisar |
+|---|---|
+| `[lcd] Pantalla 16x2 en la dirección 0x27` (o `0x3F`) y en la pantalla `Gateway fw …` / `Nodo fw …` | ✅ Listo |
+| `[lcd] Sin pantalla en el bus I2C…` | SDA y SCL invertidos (amarillo D21, blanco D22), GND (café), VCC (naranja a 5 V) |
+| Se encuentra, pero no se ve texto | Girar la **perilla azul** de contraste; revisar que VCC sea **5 V** |
+| Solo una fila de cuadros llenos | Tiene alimentación pero no recibe datos: revisar SDA y SCL |
+| Texto correcto pero sin luz de fondo | Jumper de luz de fondo del módulo I2C puesto |
+| Caracteres raros o se reinicia el texto | Cables I2C demasiado largos (más de ~50 cm) o falso contacto en un dupont |
+
 ---
 
 ## 8. Seguridad del lado de potencia (relés)
@@ -263,6 +339,49 @@ TXEN y RXEN se confirman con el enlace: si están mal, la radio inicia pero el a
 
 | Equipo | Contenido | Firmware |
 |---|---|---|
-| **Nodo** (en la caja, junto al motor) | ESP32 + shield + LR30 + relé HL-52S | `pio run -e nodo -t upload` |
-| **Gateway** (donde hay Wi-Fi) | ESP32 + shield + LR30 | `pio run -e gateway -t upload` |
+| **Nodo** (en la caja, junto al motor) | ESP32 + shield + LR30 + relé HL-52S (+ LCD 16×2 I2C) | `pio run -e nodo -t upload` |
+| **Gateway** (donde hay Wi-Fi) | ESP32 + shield + LR30 (+ LCD 16×2 I2C) | `pio run -e gateway -t upload` |
 | Nodo STM32 | DX-PJ26 V1.2 + LR30 | Proyecto `stm32_lora` (pruebas de radio; no habla el protocolo cifrado) |
+
+---
+
+## 10. Qué muestra la pantalla
+
+La pantalla alterna **páginas** cada 3 s. Cuando pasa algo (llega una orden, cambia el motor, se pierde el nodo) aparece un **aviso** encima de las páginas durante 4 s (8 s si es un error). Un renglón que no cabe en 16 caracteres se desplaza solo.
+
+### 10.1 Gateway
+
+| Página | Renglón 1 | Renglón 2 |
+|---|---|---|
+| Motor | `Motor: ENCENDIDO` / `Motor: APAGADO` / `Motor: sin dato` | `fw 0.4.0  3h12m` (versión y tiempo encendido) |
+| Nodo | `Nodo LoRa: OK` | `-82dBm SNR 7.5` (cómo oye el gateway al nodo) |
+| | `Nodo: buscando` / `Nodo: sin resp.` | `sin respuesta aun` / `revisa el nodo` |
+| | `LoRa: ERROR` | `revisa cableado` (el módulo LoRa del gateway no respondió al arrancar) |
+| Wi-Fi | `WiFi OK -61 dBm` | `IP 192.168.1.50` |
+| | `WiFi: sin conex.` | nombre de la red guardada |
+| Servidor | `Servidor: OK` / `Sin servidor` | dirección del servidor |
+
+Avisos:
+
+| Cuándo | Aviso |
+|---|---|
+| Llega una orden de la app | `Orden: ENCENDER` / `enviando al nodo...` |
+| El nodo la confirma | `Motor ENCENDIDO` / `confirmado nodo` (o `Comando OK` si el motor ya estaba así) |
+| Falla | `Comando: ERROR` y el motivo desplazándose (el mismo que ve la app) |
+| El nodo se conecta o deja de responder | `Nodo conectado` con su señal / `Nodo sin resp.` |
+| BOOT presionado con el equipo funcionando | `Abrir portal` / `en 3 s (BOOT)` (cuenta regresiva) |
+
+**Portal de configuración** (equipo nuevo o BOOT 5 s): alterna `Red de config:` / `ESP32-LORA-XXXX`, `Clave de la red:` / la clave del equipo y `Luego abre:` / `192.168.4.1`. Al guardar muestra `Conectando WiFi`, `Vinculando...` y el resultado (`Vinculado OK` o el error). Para no mostrar la clave en la pantalla: `LCD_SHOW_PORTAL_PASSWORD 0` en `include/gateway_config.h`.
+
+### 10.2 Nodo
+
+| Página | Renglón 1 | Renglón 2 |
+|---|---|---|
+| Motor | `Motor: ENCENDIDO` / `Motor: APAGADO` | `Gateway OK 12s` (hace cuánto habló) / `Sin gw hace 1m05s` / `esperando gw...` |
+| Señal | `Senal gateway` | `-80dBm SNR 6.8` (cómo oye el nodo al gateway) |
+| Seguridad (motor encendido) | `Sin gw se apaga` | `en 2m48s` (cuenta regresiva del apagado por seguridad; vuelve a 3 min con cada mensaje del gateway) |
+| Equipo (motor apagado) | `Nodo fw 0.4.0` | `activo 3h12m` |
+
+Avisos: `Motor ENCENDIDO` / `orden del gateway` al recibir una orden, y `Motor APAGADO` / `por seguridad: sin gateway` si se apagó solo. Si el módulo LoRa no responde al arrancar: `LoRa: ERROR` / `reinicio en 10 s`.
+
+El gateway consulta al nodo cada 20 s, así que en el nodo `Gateway OK` cuenta de 0 a ~20 s y vuelve a empezar. Si pasa de ~41 s cambia a `Sin gw hace …`.

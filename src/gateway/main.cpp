@@ -15,6 +15,7 @@
 //   remote_motor   motor del nodo por LoRa
 //   report         estado y ack que se publican al servidor
 //   led            LED de estado
+//   screen         pantalla LCD (opcional): páginas de estado y avisos (src/display/)
 //
 // Arranque:
 //   - Sin configurar: portal de configuración "ESP32-LORA-XXXX" para elegir Wi-Fi,
@@ -30,12 +31,14 @@
 
 #include "commands.h"
 #include "config_store.h"
+#include "display/lcd.h"
 #include "gateway_config.h"
 #include "led.h"
 #include "mqtt_link.h"
 #include "provisioning.h"
 #include "remote_motor.h"
 #include "report.h"
+#include "screen.h"
 
 namespace {
 DeviceConfig config;
@@ -59,6 +62,7 @@ bool configButtonHeld() {
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   if (digitalRead(BOOT_BUTTON_PIN) != LOW) return false;
   Serial.println("[boot] BOOT presionado: mantenlo para borrar la configuración...");
+  lcd::message("Borrar config?", "mantén BOOT 3 s", LCD_ERROR_MS);
   unsigned long start = millis();
   while (digitalRead(BOOT_BUTTON_PIN) == LOW) {
     if (millis() - start >= CONFIG_BUTTON_HOLD_MS) return true;
@@ -73,7 +77,10 @@ void checkPortalButton() {
   static unsigned long pressedSince = 0;
   static bool pressed = false;
   if (digitalRead(BOOT_BUTTON_PIN) != LOW) {
-    if (pressed) Serial.println("[boot] BOOT soltado antes de tiempo: no se abre el portal");
+    if (pressed) {
+      Serial.println("[boot] BOOT soltado antes de tiempo: no se abre el portal");
+      lcd::message("BOOT soltado", "no se abre el portal", LCD_MESSAGE_MS);
+    }
     pressed = false;
     return;
   }
@@ -84,9 +91,16 @@ void checkPortalButton() {
                   CONFIG_PORTAL_HOLD_MS / 1000);
     return;
   }
-  if (millis() - pressedSince < CONFIG_PORTAL_HOLD_MS) return;
+  unsigned long held = millis() - pressedSince;
+  if (held < CONFIG_PORTAL_HOLD_MS) {
+    char line[24];
+    snprintf(line, sizeof(line), "en %lu s (BOOT)", (CONFIG_PORTAL_HOLD_MS - held + 999) / 1000);
+    lcd::message("Abrir portal", line, LCD_MESSAGE_MS);
+    return;
+  }
 
   Serial.println("[boot] Abriendo el portal de configuración...");
+  lcd::message("Abriendo portal", "reiniciando...", LCD_MESSAGE_MS);
   config_store::requestPortal();
   led::set(false);
   delay(200);
@@ -97,6 +111,7 @@ void checkPortalButton() {
 void onCommand(const uint8_t* payload, size_t length) {
   CommandResult result = commands::handle(payload, length);
   if (!result.reply) return;
+  screen::commandDone(result);
   report::publishAck(result);
   if (result.ok) report::publishState();
 }
@@ -104,6 +119,8 @@ void onCommand(const uint8_t* payload, size_t length) {
 // El broker rechazó las credenciales varias veces: el dispositivo ya no existe en la app
 void onUnauthorized() {
   Serial.println("[mqtt] Credenciales rechazadas: se borran y se vuelve al portal de configuración");
+  lcd::message("Servidor rechazó", "credenciales", LCD_MESSAGE_MS);
+  delay(1500);
   config_store::clearCredentials();
   ESP.restart();
 }
@@ -116,12 +133,17 @@ void setup() {
   // LED de estado apagado al arrancar (el motor lo controla el nodo)
   led::begin();
 
+  // Pantalla LCD (opcional): si no está conectada, el equipo sigue igual
+  lcd::begin();
+  lcd::print("Gateway fw " FIRMWARE_VERSION, "iniciando...");
+
   // Watchdog: reinicia el ESP32 si el loop deja de ejecutarse
   esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);
   esp_task_wdt_add(nullptr);
 
   if (configButtonHeld()) {
     Serial.println("[boot] Configuración borrada");
+    lcd::message("Config. borrada", "abriendo portal", LCD_MESSAGE_MS);
     config_store::clearAll();
   }
 
@@ -151,11 +173,13 @@ void setup() {
   mqtt_link::begin({config.mqttUri(), config.deviceId, config.token, report::publishState, onCommand, onUnauthorized});
 
   // Sin radio el gateway sigue conectado al servidor (para ver el error), pero los comandos fallan
-  remote_motor::begin();
+  bool loraReady = remote_motor::begin();
+  screen::begin(config, loraReady);
 }
 
 void loop() {
   esp_task_wdt_reset();
+  lcd::loop();
 
   if (configuring) {
     provisioning::loop();
@@ -173,6 +197,7 @@ void loop() {
     led::set(remote_motor::isOn());
     report::publishState();
   }
+  screen::loop();
 
   // Latido: estado cada HEARTBEAT_INTERVAL_MS aunque no cambie
   if (mqtt_link::connected() && millis() - lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {

@@ -22,3 +22,8 @@
 // Nodo: motor encendido. Botón BOOT: solo lo usa el gateway (gateway_config.h)
 #define STATUS_LED_PIN 2
 #define BOOT_BUTTON_PIN 0
+
+// Pantalla LCD 16×2 con módulo I2C PCF8574 (opcional, gateway y nodo). Alimentación a 5 V.
+// Son los pines I2C por defecto del ESP32. La dirección se detecta sola (0x27 o 0x3F).
+#define LCD_SDA_PIN 21
+#define LCD_SCL_PIN 22

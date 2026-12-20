@@ -40,31 +40,35 @@ esp32_lora/
 ├── platformio.ini          Los dos entornos: gateway y nodo
 ├── include/                AJUSTES: lo que se cambia sin tocar la lógica
 │   ├── pins.h                Pines (iguales en los dos equipos)
-│   ├── common_config.h       Versión del firmware y watchdog (los dos)
+│   ├── common_config.h       Versión del firmware, watchdog y tiempos de la pantalla (los dos)
 │   ├── lora_config.h         Radio y tiempos del enlace LoRa (los dos)
 │   ├── gateway_config.h      MQTT, servidor por defecto, portal, botón BOOT (gateway)
 │   ├── lora_key.h            Clave del enlace LoRa   (generado, no se versiona)
 │   └── ca_cert.h             CAs de confianza        (generado por broker_api, no se versiona)
 ├── src/                    CÓDIGO
 │   ├── lora/                 Compartido: radio cifrada y formato de los mensajes
+│   ├── display/              Compartido: pantalla LCD 16×2 I2C (opcional)
 │   ├── gateway/              Firmware del gateway
 │   └── nodo/                 Firmware del nodo
 ├── scripts/lora_key.py     Crea include/lora_key.h en la primera compilación
 └── docs/                   Documentación
 ```
 
-Cada firmware compila **su carpeta más `src/lora/`** (`build_src_filter` en `platformio.ini`):
+Cada firmware compila **su carpeta más `src/lora/` y `src/display/`** (`build_src_filter` en `platformio.ini`):
 
 ```mermaid
 flowchart TB
     subgraph SRC["src/"]
         G["gateway/"]
         L["lora/<br/>(compartido)"]
+        D["display/<br/>(compartido)"]
         N["nodo/"]
     end
     G --> FG(["firmware gateway<br/>pio run -e gateway"])
     L --> FG
+    D --> FG
     L --> FN(["firmware nodo<br/>pio run -e nodo"])
+    D --> FN
     N --> FN
 ```
 
@@ -86,6 +90,9 @@ Cada módulo es un par `.h` / `.cpp` en `src/gateway/` y hace una sola cosa. `ma
 | `remote_motor` | El motor del nodo visto desde el gateway: enviar orden con reintentos, consulta cada 20 s, estado y señal | `src/lora/` |
 | `report` | Arma el JSON de estado y el de ack y los publica | `mqtt_link`, `remote_motor` |
 | `led` | LED azul: estado del motor o parpadeo en el portal | Pin del LED |
+| `screen` | Pantalla LCD (opcional): páginas de estado (motor, nodo, Wi-Fi, servidor) y avisos de eventos. El portal muestra las suyas desde `provisioning` | `src/display/`, `remote_motor`, `mqtt_link` |
+
+`src/display/lcd` es la pantalla en sí y la comparten los dos firmwares: la detecta en el bus I2C, quita acentos, desplaza los renglones largos y reescribe solo lo que cambió. Si no hay pantalla conectada, no hace nada. Qué muestra cada equipo: [CABLEADO.md](CABLEADO.md#10-qué-muestra-la-pantalla).
 
 ```mermaid
 flowchart TB
@@ -101,6 +108,7 @@ flowchart TB
         CMD["commands<br/>validar y ejecutar"]
         STORE["config_store<br/>NVS"]
         LED["led"]
+        SCREEN["screen<br/>pantalla LCD"]
     end
 
     subgraph RADIO["Lado del nodo (LoRa)"]
@@ -115,6 +123,7 @@ flowchart TB
     MAIN --> RM
     MAIN --> STORE
     MAIN --> LED
+    MAIN --> SCREEN
     PROV --> STORE
     PROV --> LED
     CMD --> RM
@@ -194,6 +203,7 @@ flowchart TD
 - **Cada respuesta lleva un reto nuevo**; el anterior deja de servir. Así un comando grabado por radio y reenviado después se rechaza.
 - **Apagado por seguridad**: si el motor está encendido y pasan 3 minutos sin noticias del gateway, el nodo lo apaga solo (`checkFailsafe`).
 - **Relé apagado desde el primer instante**: el pin arranca como entrada (alta impedancia).
+- **Pantalla (opcional)**: `updateScreen` alterna las páginas del nodo; el aviso de una orden se escribe **después** de responder, para no demorar la respuesta al gateway.
 
 ## 5. Un comando de principio a fin
 
@@ -285,6 +295,7 @@ El firmware y broker_api son proyectos separados que tienen que coincidir en est
 | Agregar un campo al portal | `src/gateway/provisioning.cpp` y `config_store` | Gateway |
 | Agregar un mensaje LoRa nuevo | `src/lora/protocol.h`, luego `gateway/remote_motor.cpp` y `nodo/main.cpp`; documentarlo en [LORA.md](LORA.md) | **Los dos** |
 | Cambiar cómo se maneja el relé | `src/nodo/main.cpp` (`setMotor`) | Nodo |
+| Cambiar lo que muestra la pantalla | `src/gateway/screen.cpp` (gateway), `src/nodo/main.cpp` (`updateScreen`), tiempos en `include/common_config.h` | El que cambie |
 | Cambiar el cifrado o el formato de la trama | `src/lora/secure_link.cpp` y `LORA_PROTOCOL_VERSION` | **Los dos** |
 
 Después de cualquier cambio, `pio run` compila los dos firmwares y avisa si algo quedó roto.

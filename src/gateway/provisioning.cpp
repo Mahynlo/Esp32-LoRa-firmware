@@ -9,6 +9,7 @@
 
 #include "gateway_config.h"
 #include "ca_cert.h"
+#include "display/lcd.h"
 #include "led.h"
 
 namespace {
@@ -40,6 +41,31 @@ bool paramsSaved = false;
 bool wasPaired = false;  // al abrir el portal ya tenía id y token
 unsigned long lastBlink = 0;
 
+// Pantalla LCD durante el portal: red, clave y dirección a abrir
+String portalName;
+String portalPassword;
+unsigned long lastScreen = 0;
+
+// Un error del portal se muestra más tiempo: puede traer el detalle del servidor
+constexpr unsigned long PORTAL_ERROR_MS = 20000;
+
+void showPortal() {
+  String address = WiFi.softAPIP().toString();
+#if LCD_SHOW_PORTAL_PASSWORD
+  switch (lcd::page(3)) {
+    case 0: lcd::print("Red de config:", portalName.c_str()); break;
+    case 1: lcd::print("Clave de la red:", portalPassword.c_str()); break;
+    default: lcd::print("Luego abre:", address.c_str()); break;
+  }
+#else
+  if (lcd::page(2) == 0) {
+    lcd::print("Red de config:", portalName.c_str());
+  } else {
+    lcd::print("Luego abre:", address.c_str());
+  }
+#endif
+}
+
 String apName() {
   uint8_t mac[6];
   WiFi.macAddress(mac);
@@ -51,6 +77,8 @@ String apName() {
 void openPortal() {
   String name = apName();
   String password = config_store::portalPassword();
+  portalName = name;
+  portalPassword = password;
   Serial.printf("[config] Portal abierto: red \"%s\", clave \"%s\"\n", name.c_str(), password.c_str());
   Serial.println("[config] Conéctate desde el teléfono y abre http://192.168.4.1");
   wm.startConfigPortal(name.c_str(), password.c_str());
@@ -138,6 +166,7 @@ void onSaveParams() {
 // Sin uso del portal en un equipo vinculado: volver a funcionar como estaba
 void onPortalTimeout() {
   Serial.println("[config] Portal sin uso: se cierra y se conserva la configuración anterior");
+  lcd::message("Portal sin uso", "reiniciando...", LCD_MESSAGE_MS);
   led::set(false);
   ESP.restart();
 }
@@ -189,8 +218,14 @@ void loop() {
     led::set(!led::isOn());
   }
 
+  if (millis() - lastScreen >= LCD_REFRESH_MS) {
+    lastScreen = millis();
+    showPortal();
+  }
+
   if (!paramsSaved) return;
   paramsSaved = false;
+  lcd::message("Conectando WiFi", "espera...", PORTAL_ERROR_MS);
 
   // Con SSID vacío WiFiManager no se conecta: usar la red Wi-Fi guardada
   if (WiFi.status() != WL_CONNECTED) WiFi.begin();
@@ -204,6 +239,7 @@ void loop() {
   esp_task_wdt_reset();
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[config] No se pudo conectar a la red Wi-Fi. Revisa la clave.");
+    lcd::message("WiFi no conecta", "revisa la red y la clave", LCD_ERROR_MS);
     openPortal();
     return;
   }
@@ -212,15 +248,18 @@ void loop() {
   code.trim();
   if (code.length() == 0 && !wasPaired) {
     Serial.println("[config] Falta el código de vinculación (lo muestra la app en Agregar dispositivo)");
+    lcd::message("Falta el código", "de vinculación (app: Agregar dispositivo)", LCD_ERROR_MS);
     openPortal();
     return;
   }
 
   if (code.length() > 0) {
     // Código nuevo: el equipo se registra de nuevo (en esta u otra cuenta)
+    lcd::message("Vinculando...", config.host.c_str(), PORTAL_ERROR_MS);
     String error = claim(code.c_str());
     if (error.length() > 0) {
       Serial.printf("[config] %s\n", error.c_str());
+      lcd::message("No se vinculó", error.c_str(), PORTAL_ERROR_MS);
       openPortal();
       return;
     }
@@ -230,6 +269,7 @@ void loop() {
   }
 
   config_store::save(config);
+  lcd::message(code.length() > 0 ? "Vinculado OK" : "Config. guardada", "reiniciando...", LCD_MESSAGE_MS);
   Serial.printf("[config] Servidor %s, API %u, MQTT %s. Reiniciando...\n",
                 config.host.c_str(), config.apiPort, config.mqttUri().c_str());
   led::set(false);

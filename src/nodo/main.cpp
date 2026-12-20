@@ -8,11 +8,15 @@
 //     un comando grabado por radio y reenviado después se rechaza.
 //   - Estado seguro: el relé arranca apagado y se apaga solo si el gateway deja de
 //     comunicarse NODE_FAILSAFE_TIMEOUT_MS.
+//
+// Pantalla LCD (opcional, src/display/): páginas con el motor, el enlace con el gateway
+// y su señal, y avisos cuando cambia el motor o se apaga por seguridad.
 #include <Arduino.h>
 #include <bootloader_random.h>
 #include <esp_task_wdt.h>
 
 #include "common_config.h"
+#include "display/lcd.h"
 #include "lora/protocol.h"
 #include "lora/secure_link.h"
 #include "lora_config.h"
@@ -28,6 +32,12 @@ unsigned long challengeIssuedAt = 0;
 uint32_t lastRequestId = 0;
 bool hasLastRequest = false;
 unsigned long lastHeardAt = 0;
+
+// Para la pantalla: si ya habló el gateway y con qué señal llegó su último mensaje
+bool heardGateway = false;
+float lastRssi = 0;
+float lastSnr = 0;
+unsigned long lastScreen = 0;
 
 // ── Relé ────────────────────────────────────────────────────────────────
 // Encender: LOW. Apagar: alta impedancia (INPUT). Así el relé se suelta por completo
@@ -71,6 +81,9 @@ void handle(const lora::Packet& packet) {
   uint8_t type = packet.data[0];
   uint32_t requestId = protocol::getU32(packet.data + 1);
   lastHeardAt = millis();
+  heardGateway = true;
+  lastRssi = packet.rssi;
+  lastSnr = packet.snr;
 
   // Reintento del gateway (no le llegó la respuesta): repetirla sin ejecutar otra vez
   if (hasLastRequest && requestId == lastRequestId) {
@@ -95,6 +108,8 @@ void handle(const lora::Packet& packet) {
     setMotor(on);
     Serial.printf("[motor] %s | RSSI %.0f dBm | SNR %.1f dB\n", on ? "ENCENDIDO" : "apagado", packet.rssi, packet.snr);
     reply(requestId, protocol::OK, packet);
+    // Después de responder: escribir la pantalla toma unos milisegundos
+    lcd::message(on ? "Motor ENCENDIDO" : "Motor APAGADO", "orden del gateway", LCD_MESSAGE_MS);
     return;
   }
 
@@ -107,8 +122,71 @@ void checkFailsafe() {
     setMotor(false);
     Serial.printf("[motor] Sin noticias del gateway en %d s: motor APAGADO por seguridad\n",
                   NODE_FAILSAFE_TIMEOUT_MS / 1000);
+    lcd::message("Motor APAGADO", "por seguridad: sin gateway", LCD_ERROR_MS);
   }
 #endif
+}
+
+// ── Pantalla ────────────────────────────────────────────────────────────
+// Páginas que se alternan cada LCD_PAGE_INTERVAL_MS:
+//   1. Motor y hace cuánto habló el gateway
+//   2. Señal del último mensaje del gateway (RSSI y SNR)
+//   3. Con el motor encendido: cuánto falta para el apagado de seguridad.
+//      Apagado: versión y tiempo encendido del nodo
+constexpr size_t LINE = 48;
+
+void pageMotor(char* a, char* b) {
+  snprintf(a, LINE, "Motor: %s", motorOn ? "ENCENDIDO" : "APAGADO");
+  if (!heardGateway) {
+    snprintf(b, LINE, "esperando gw...");
+    return;
+  }
+  char ago[16];
+  lcd::formatDuration((millis() - lastHeardAt) / 1000, ago, sizeof(ago));
+  // El gateway consulta cada LORA_POLL_INTERVAL_MS: más del doble sin oírlo es mala señal
+  bool ok = millis() - lastHeardAt < 2 * LORA_POLL_INTERVAL_MS + LORA_REPLY_TIMEOUT_MS;
+  snprintf(b, LINE, "%s %s", ok ? "Gateway OK" : "Sin gw hace", ago);
+}
+
+void pageSignal(char* a, char* b) {
+  snprintf(a, LINE, "Señal gateway");
+  if (!heardGateway) {
+    snprintf(b, LINE, "sin mensajes aún");
+  } else {
+    snprintf(b, LINE, "%.0fdBm SNR %.1f", lastRssi, lastSnr);
+  }
+}
+
+void pageNode(char* a, char* b) {
+#if NODE_FAILSAFE_TIMEOUT_MS > 0
+  if (motorOn) {
+    unsigned long elapsed = millis() - lastHeardAt;
+    unsigned long left = elapsed < NODE_FAILSAFE_TIMEOUT_MS ? (NODE_FAILSAFE_TIMEOUT_MS - elapsed) / 1000 : 0;
+    char remaining[16];
+    lcd::formatDuration(left, remaining, sizeof(remaining));
+    snprintf(a, LINE, "Sin gw se apaga");
+    snprintf(b, LINE, "en %s", remaining);
+    return;
+  }
+#endif
+  char uptime[16];
+  lcd::formatDuration(millis() / 1000, uptime, sizeof(uptime));
+  snprintf(a, LINE, "Nodo fw %s", FIRMWARE_VERSION);
+  snprintf(b, LINE, "activo %s", uptime);
+}
+
+void updateScreen() {
+  lcd::loop();
+  if (!lcd::present() || millis() - lastScreen < LCD_REFRESH_MS) return;
+  lastScreen = millis();
+  char a[LINE];
+  char b[LINE];
+  switch (lcd::page(3)) {
+    case 0: pageMotor(a, b); break;
+    case 1: pageSignal(a, b); break;
+    default: pageNode(a, b); break;
+  }
+  lcd::print(a, b);
 }
 
 }  // namespace
@@ -121,6 +199,10 @@ void setup() {
   Serial.begin(115200);
   Serial.printf("\n[boot] Nodo del motor, firmware %s\n", FIRMWARE_VERSION);
 
+  // Pantalla LCD (opcional): si no está conectada, el nodo sigue igual
+  lcd::begin();
+  lcd::print("Nodo fw " FIRMWARE_VERSION, "iniciando...");
+
   esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);
   esp_task_wdt_add(nullptr);
 
@@ -129,6 +211,7 @@ void setup() {
 
   if (!lora::begin(lora::Role::Node)) {
     // Sin radio el nodo no sirve: parpadeo rápido 10 s y reinicio para reintentar
+    lcd::print("LoRa: ERROR", "reinicio en 10 s");
     for (int i = 0; i < 100; i++) {
       digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
       delay(100);
@@ -145,5 +228,6 @@ void loop() {
   lora::Packet packet;
   if (lora::receive(packet)) handle(packet);
   checkFailsafe();
+  updateScreen();
   delay(2);
 }

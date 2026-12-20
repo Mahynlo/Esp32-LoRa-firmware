@@ -52,6 +52,11 @@
 // #define CONFIG_AP_PASSWORD "clave-de-pruebas"
 #define PORTAL_PASSWORD_LENGTH 10
 
+// Mostrar la clave del portal en la pantalla LCD mientras el portal está abierto.
+// Quien tiene el equipo en la mano ya puede borrarlo con BOOT, así que no expone más;
+// poner 0 si el equipo queda a la vista de otras personas.
+#define LCD_SHOW_PORTAL_PASSWORD 1
+
 // Portal abierto en un equipo ya vinculado: sin uso este tiempo, se cierra y el equipo
 // vuelve a funcionar con su configuración anterior (no queda fuera de servicio por error)
 #define CONFIG_PORTAL_TIMEOUT_S 300
