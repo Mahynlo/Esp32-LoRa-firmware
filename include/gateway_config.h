@@ -61,9 +61,28 @@
 // vuelve a funcionar con su configuración anterior (no queda fuera de servicio por error)
 #define CONFIG_PORTAL_TIMEOUT_S 300
 
+// ── Control local (docs/LOCAL.md) ────────────────────────────────────────
+// La app controla el motor conectada directamente al gateway, en la misma red Wi-Fi
+#define LOCAL_API_PORT 80
+#define LOCAL_API_VERSION 1
+#define LOCAL_API_MAX_BODY 512               // tamaño máximo de una petición
+#define LOCAL_API_NONCE_TTL_MS 15000         // vigencia del reto con que se firma una petición
+#define LOCAL_API_SNAPSHOT_MS 500            // cada cuánto se actualiza el estado que se sirve
+#define LOCAL_API_COMMAND_MAX_AGE_MS 5000    // una orden que esperó más que esto no se ejecuta
+// Espera del resultado: la espera anterior + una orden completa por LoRa (8 s) + margen
+#define LOCAL_API_COMMAND_WAIT_MS 15000
+
+// Clave local: 16 caracteres al azar (~79 bits), propia de cada equipo. Se cambia sola al
+// borrar todo o al vincular el equipo de nuevo. Pulsar BOOT un momento la muestra.
+#define LOCAL_KEY_LENGTH 16
+#define LOCAL_KEY_SHOW_MS 45000
+
 // ── Botón BOOT (BOOT_BUTTON_PIN en pins.h) ───────────────────────────────
+//   - con el equipo funcionando, pulsarlo menos de CONFIG_SHORT_PRESS_MS muestra la clave
+//     local en la pantalla y en el monitor serie;
 //   - con el equipo funcionando, mantenerlo CONFIG_PORTAL_HOLD_MS abre el portal para
 //     cambiar Wi-Fi o servidor (conserva la vinculación);
 //   - presionarlo justo al encender y mantenerlo CONFIG_BUTTON_HOLD_MS borra todo.
 #define CONFIG_BUTTON_HOLD_MS 3000
 #define CONFIG_PORTAL_HOLD_MS 5000
+#define CONFIG_SHORT_PRESS_MS 1000

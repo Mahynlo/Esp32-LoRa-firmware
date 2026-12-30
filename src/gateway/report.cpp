@@ -31,8 +31,9 @@ const char* resetReason() {
 
 namespace report {
 
-void publishState() {
-  JsonDocument doc;
+namespace {
+
+void fillState(JsonDocument& doc) {
   // motor: último estado confirmado por el nodo (no va hasta que responda la primera vez)
   if (remote_motor::known()) doc["motor"] = remote_motor::isOn();
   doc["nodeOnline"] = remote_motor::nodeOnline();
@@ -43,6 +44,19 @@ void publishState() {
   doc["uptime"] = millis() / 1000;
   doc["rssi"] = WiFi.RSSI();
   doc["fw"] = FIRMWARE_VERSION;
+}
+
+}  // namespace
+
+size_t stateJson(char* out, size_t size) {
+  JsonDocument doc;
+  fillState(doc);
+  return serializeJson(doc, out, size);
+}
+
+void publishState() {
+  JsonDocument doc;
+  fillState(doc);
   // El motivo del reinicio solo en el primer estado tras arrancar
   if (!firstStateSent) doc["reset"] = resetReason();
 

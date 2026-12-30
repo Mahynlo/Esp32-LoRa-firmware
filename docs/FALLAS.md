@@ -110,7 +110,7 @@ El gateway y el nodo funcionan y se oyen, pero el gateway no llega al servidor: 
 | **Corte corto** (reinicio del router o de la API) | No se entera | Reconecta solo: Wi-Fi automático y MQTT con espera creciente (1 s → 30 s). Sigue consultando al nodo | Lo ve desconectado y luego en línea | ✅ |
 | **Corte largo con el motor encendido** | No se entera: sigue oyendo al gateway | **Deja el motor encendido sin límite de tiempo** | No puede apagarlo: la app rechaza el comando porque el gateway no está conectado | ❌ |
 | **Llega un comando atrasado al reconectar** | — | Lo rechaza si tiene más de 30 s. Solo puede revisarlo si tiene la hora (NTP, es decir, con internet) | La app recibe "Comando vencido" | ⚠️ |
-| **El servidor se cae y nadie puede dar órdenes** | — | No tiene otra forma de recibir órdenes | — | ❌ |
+| **El servidor se cae y nadie puede dar órdenes** | — | Acepta órdenes de la app en la misma red Wi-Fi ([control local](LOCAL.md)) | La app Android ofrece el control local | ⚠️ Hace falta el router y haber guardado antes la clave |
 
 ### Regla propuesta: apagar si se pierde el servidor
 
@@ -129,7 +129,7 @@ El límite y si esto se quiere o no dependen del uso del motor: ver [sección 9]
 
 ### Regla propuesta: funcionar en la red local sin el servidor
 
-Si el servidor no está, hoy no hay forma de encender o apagar el motor. Opciones, de la más simple a la más completa:
+Implementada la opción C, como API que usa la app en lugar de una página: [LOCAL.md](LOCAL.md). A y B siguen siendo útiles porque no dependen del Wi-Fi. Opciones, de la más simple a la más completa:
 
 | Opción | Qué es | A favor | En contra |
 |---|---|---|---|
@@ -179,7 +179,7 @@ Dependen de para qué se usa el motor; hay que decidirlas antes de implementar l
 | ¿Cuánto esperar sin servidor? | Minutos | 5 min: más que un reinicio del router o de la API |
 | ¿3 min sin gateway es el tiempo correcto para el nodo? | Más corto (menos tiempo sin control) / más largo (tolera más cortes) | Mantener 3 min mientras no haya motivo para cambiarlo |
 | ¿Hace falta un tiempo máximo de marcha? | Que el nodo apague tras N horas encendido, pase lo que pase | Sí si el motor nunca debe quedar encendido indefinidamente |
-| ¿Control local sin servidor? | A, B o C de la [sección 6](#regla-propuesta-funcionar-en-la-red-local-sin-el-servidor) | Empezar por A (botón de paro en el nodo) |
+| ¿Control local sin servidor? | A, B o C de la [sección 6](#regla-propuesta-funcionar-en-la-red-local-sin-el-servidor) | C hecha en la app Android; falta A (botón de paro en el nodo) |
 
 ## 10. Pendientes en orden
 
@@ -191,7 +191,7 @@ Primero lo que evita que el motor quede encendido sin control; después lo que m
 4. ⚠️ Consultar al nodo de inmediato tras un comando sin confirmación ([sección 4](#4-falla-el-enlace-lora)).
 5. ⚠️ Que el nodo informe que se reinició y por qué ([sección 3](#3-falla-el-nodo)).
 6. ⚠️ Informar la radio dañada del gateway y reintentar iniciarla ([sección 5](#5-falla-el-gateway)).
-7. ❌ Control local sin servidor desde el gateway (opciones B o C).
+7. ✅ Control local sin servidor desde el gateway (opción C): [LOCAL.md](LOCAL.md). Al implementar el punto 1, el uso del control local debe contar como supervisión para no apagar el motor a quien lo está usando.
 8. ❌ Sensor que confirme que el motor realmente gira ([sección 8](#8-lo-que-el-firmware-no-puede-ver)).
 
 Los puntos 3 a 6 necesitan cambios también en broker_api y en la app (campos nuevos en el estado y cómo se muestran).

@@ -75,6 +75,8 @@ En el monitor serie (`pio device monitor`, 115200 baudios) se ve cada paso. Un a
 
 ## Reconfigurar (cambiar Wi-Fi o IP del servidor)
 
+Pulsar BOOT menos de 1 s solo muestra la clave del [control local](LOCAL.md).
+
 Con el equipo **ya funcionando**, mantén presionado **BOOT 5 segundos**. Se reinicia en el portal: el LED parpadea lento y aparece la red `ESP32-LORA-XXXX` con la clave de la etiqueta. Mientras el portal está abierto, el equipo se ve desconectado en la app.
 
 En el portal (**Configure WiFi**) dice *"Este equipo ya está vinculado"*. Cambia solo lo que necesites:

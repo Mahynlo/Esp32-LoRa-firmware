@@ -103,6 +103,7 @@ Tabla de particiones del gateway `min_spiffs.csv` (`board_build.partitions` en `
 
 - Gateway ↔ servidor: HTTPS y MQTT con TLS, validando el certificado del servidor ([docs/GATEWAY.md](docs/GATEWAY.md#seguridad)).
 - Gateway ↔ nodo: mensajes cifrados y autenticados (AES-128-GCM) con reto contra la repetición ([docs/LORA.md](docs/LORA.md#seguridad)).
+- App ↔ gateway en la red local: cada orden va firmada con la clave propia del equipo ([docs/LOCAL.md](docs/LOCAL.md#seguridad)).
 - **Estado seguro**: el relé del nodo arranca apagado y se apaga solo si el nodo pasa 3 min sin noticias del gateway.
 
 ## Pendiente para el motor

@@ -14,15 +14,17 @@ constexpr const char* DEVICE_NAMESPACE = "device";
 // Sin 0/O ni 1/I/L: se lee y se escribe sin confusiones desde una etiqueta
 constexpr const char* PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
+String randomText(int length) {
+  const size_t alphabetSize = strlen(PASSWORD_ALPHABET);
+  String text;
+  for (int i = 0; i < length; i++) text += PASSWORD_ALPHABET[esp_random() % alphabetSize];
+  return text;
+}
+
 // "K7QMX-2PARN": PORTAL_PASSWORD_LENGTH caracteres al azar, con un guion a la mitad
 String generatePassword() {
-  const size_t alphabetSize = strlen(PASSWORD_ALPHABET);
-  String password;
-  for (int i = 0; i < PORTAL_PASSWORD_LENGTH; i++) {
-    if (i == PORTAL_PASSWORD_LENGTH / 2) password += '-';
-    password += PASSWORD_ALPHABET[esp_random() % alphabetSize];
-  }
-  return password;
+  return randomText(PORTAL_PASSWORD_LENGTH / 2) + '-' +
+         randomText(PORTAL_PASSWORD_LENGTH - PORTAL_PASSWORD_LENGTH / 2);
 }
 
 // Configuraciones guardadas antes del cifrado usaban los puertos sin TLS
@@ -106,7 +108,35 @@ String portalPassword() {
 #endif
 }
 
+String localKey() {
+  Preferences prefs;
+  prefs.begin(DEVICE_NAMESPACE, false);
+  String key = prefs.getString("localKey", "");
+  if (key.length() != LOCAL_KEY_LENGTH) {
+    key = randomText(LOCAL_KEY_LENGTH);
+    prefs.putString("localKey", key);
+  }
+  prefs.end();
+  return key;
+}
+
+void resetLocalKey() {
+  Preferences prefs;
+  prefs.begin(DEVICE_NAMESPACE, false);
+  prefs.remove("localKey");  // localKey() genera otra
+  prefs.end();
+}
+
+String deviceName() {
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  char name[24];
+  snprintf(name, sizeof(name), "ESP32-LORA-%02X%02X", mac[4], mac[5]);
+  return name;
+}
+
 void clearAll() {
+  resetLocalKey();
   Preferences prefs;
   prefs.begin(NAMESPACE, false);
   prefs.clear();

@@ -66,16 +66,8 @@ void showPortal() {
 #endif
 }
 
-String apName() {
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
-  char name[24];
-  snprintf(name, sizeof(name), "ESP32-LORA-%02X%02X", mac[4], mac[5]);
-  return name;
-}
-
 void openPortal() {
-  String name = apName();
+  String name = config_store::deviceName();
   String password = config_store::portalPassword();
   portalName = name;
   portalPassword = password;
@@ -263,6 +255,8 @@ void loop() {
       openPortal();
       return;
     }
+    // Puede ser otro dueño: la clave local anterior deja de servir
+    config_store::resetLocalKey();
     Serial.printf("[config] Vinculado como %s\n", config.deviceId.c_str());
   } else {
     Serial.println("[config] Configuración actualizada; se conserva la vinculación");

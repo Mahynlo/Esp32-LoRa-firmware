@@ -83,9 +83,10 @@ Cada módulo es un par `.h` / `.cpp` en `src/gateway/` y hace una sola cosa. `ma
 | Módulo | Qué hace | Habla con |
 |---|---|---|
 | `main.cpp` | Arranque (portal o modo normal) y loop. Aquí se ve el flujo completo | Todos |
-| `config_store` | Guarda y lee la configuración en la memoria NVS: servidor, puertos, id y token; clave del portal | Flash del ESP32 |
+| `config_store` | Guarda y lee la configuración en la memoria NVS: servidor, puertos, id y token; clave del portal y clave local | Flash del ESP32 |
 | `provisioning` | Portal Wi-Fi de configuración y canje del código de vinculación por HTTPS | broker_api (`/api/devices/claim`) |
 | `mqtt_link` | Conexión MQTT: conecta, reconecta, entrega comandos y publica. **Solo transporte**: no sabe qué dicen los mensajes | broker_api (broker MQTT) |
+| `local_api` | Control desde la app en la misma red Wi-Fi, sin servidor: HTTP firmado con la clave local ([LOCAL.md](LOCAL.md)) | App, `report`, `config_store` |
 | `commands` | Valida un comando recibido (lista blanca, repetido, antigüedad) y lo ejecuta | `remote_motor` |
 | `remote_motor` | El motor del nodo visto desde el gateway: enviar orden con reintentos, consulta cada 20 s, estado y señal | `src/lora/` |
 | `report` | Arma el JSON de estado y el de ack y los publica | `mqtt_link`, `remote_motor` |
@@ -121,6 +122,9 @@ flowchart TB
     MAIN --> CMD
     MAIN --> REPORT
     MAIN --> RM
+    MAIN --> LOCAL["local_api<br/>control en la red local"]
+    LOCAL --> REPORT
+    LOCAL --> STORE
     MAIN --> STORE
     MAIN --> LED
     MAIN --> SCREEN
@@ -149,7 +153,8 @@ flowchart TD
     E -- "Sí" --> H["Wi-Fi guardado + hora NTP"]
     H --> I["mqtt_link::begin"]
     I --> J["remote_motor::begin<br/>(inicia la radio)"]
-    J --> K(["Loop normal"])
+    J --> L["local_api::begin<br/>(control local)"]
+    L --> K(["Loop normal"])
 ```
 
 Abrir el portal con el equipo ya funcionando (BOOT 5 s) deja un "pedido de portal" guardado y reinicia: el arranque siguiente entra por la rama del portal conservando la vinculación.
@@ -158,12 +163,13 @@ Abrir el portal con el equipo ya funcionando (BOOT 5 s) deja un "pedido de porta
 
 En cada vuelta (cada ~10 ms), en este orden:
 
-1. `checkPortalButton` — ¿BOOT lleva 5 s presionado? Reinicia en el portal.
+1. `checkPortalButton` — ¿BOOT lleva 5 s presionado? Reinicia en el portal. ¿Se pulsó menos de 1 s? Muestra la clave local.
 2. `logWifiChanges` — avisa por serie si el Wi-Fi se conectó o se cayó.
 3. `mqtt_link::loop` — conecta o reconecta y atiende lo que llegó (ver abajo).
-4. `remote_motor::loop` — cada 20 s consulta al nodo.
-5. Si cambió el motor o la conexión del nodo: actualiza el LED y publica el estado.
-6. Cada 30 s publica el estado aunque nada cambie (latido).
+4. `local_api::loop` — ejecuta la orden que haya llegado por la red local.
+5. `remote_motor::loop` — cada 20 s consulta al nodo.
+6. Si cambió el motor o la conexión del nodo: actualiza el LED y publica el estado.
+7. Cada 30 s publica el estado aunque nada cambie (latido).
 
 ### Dos hilos, una cola
 
@@ -181,6 +187,8 @@ flowchart LR
     end
     EV -- "copia" --> Q -- "saca" --> H --> CB
 ```
+
+El servidor HTTP del control local hace lo mismo: corre en su tarea y pasa la orden al loop por otra cola.
 
 Mientras un comando espera la respuesta del nodo (hasta 8 s) el loop está ocupado; los eventos que lleguen esperan en la cola, y si se llena se descartan.
 

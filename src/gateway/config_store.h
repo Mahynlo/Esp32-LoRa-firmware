@@ -39,4 +39,10 @@ bool takePortalRequest();
 // Clave de la red del portal: propia de cada equipo, se genera la primera vez y no se
 // borra nunca (tampoco con clearAll). Llamar con el Wi-Fi ya iniciado (azar de hardware).
 String portalPassword();
+// Clave del control local por la red Wi-Fi (local_api), sin guiones. Se genera la primera vez.
+String localKey();
+// Cambia la clave local: los teléfonos que la tenían dejan de poder controlar el motor
+void resetLocalKey();
+// Nombre del equipo en la red: "ESP32-LORA-XXXX" (final de su MAC)
+String deviceName();
 }

@@ -11,6 +11,7 @@
 //   config_store   configuración guardada (NVS)
 //   provisioning   portal de configuración y vinculación
 //   mqtt_link      conexión con el servidor (solo transporte)
+//   local_api      control desde la app en la misma red Wi-Fi, sin servidor
 //   commands       valida y ejecuta los comandos que llegan
 //   remote_motor   motor del nodo por LoRa
 //   report         estado y ack que se publican al servidor
@@ -21,6 +22,7 @@
 //   - Sin configurar: portal de configuración "ESP32-LORA-XXXX" para elegir Wi-Fi,
 //     servidor y código de vinculación.
 //   - Configurado: se conecta al Wi-Fi guardado y al broker MQTT.
+//   - BOOT un momento con el equipo funcionando: muestra la clave del control local.
 //   - BOOT 5 s con el equipo funcionando: portal para cambiar Wi-Fi o servidor,
 //     conservando la vinculación.
 //   - BOOT presionado justo al encender, 3 s: borra todo y abre el portal.
@@ -34,6 +36,7 @@
 #include "display/lcd.h"
 #include "gateway_config.h"
 #include "led.h"
+#include "local_api.h"
 #include "mqtt_link.h"
 #include "provisioning.h"
 #include "remote_motor.h"
@@ -71,13 +74,25 @@ bool configButtonHeld() {
   return false;
 }
 
+// Clave del control local, para escribirla en la app: solo la ve quien tiene el equipo delante
+void showLocalKey() {
+  String key = config_store::localKey();
+  String first = key.substring(0, 4) + "-" + key.substring(4, 8);
+  String second = key.substring(8, 12) + "-" + key.substring(12);
+  Serial.printf("[local] Clave local de %s: %s-%s\n", config_store::deviceName().c_str(), first.c_str(), second.c_str());
+  lcd::message(("Clave: " + first).c_str(), ("       " + second).c_str(), LOCAL_KEY_SHOW_MS);
+}
+
 // BOOT mantenido CONFIG_PORTAL_HOLD_MS con el equipo funcionando: reiniciar en el portal
-// de configuración, conservando Wi-Fi y vinculación (se cambia solo lo que se escriba)
+// de configuración, conservando Wi-Fi y vinculación (se cambia solo lo que se escriba).
+// Pulsado un momento: mostrar la clave local
 void checkPortalButton() {
   static unsigned long pressedSince = 0;
   static bool pressed = false;
   if (digitalRead(BOOT_BUTTON_PIN) != LOW) {
-    if (pressed) {
+    if (pressed && millis() - pressedSince < CONFIG_SHORT_PRESS_MS) {
+      showLocalKey();
+    } else if (pressed) {
       Serial.println("[boot] BOOT soltado antes de tiempo: no se abre el portal");
       lcd::message("BOOT soltado", "no se abre el portal", LCD_MESSAGE_MS);
     }
@@ -92,6 +107,7 @@ void checkPortalButton() {
     return;
   }
   unsigned long held = millis() - pressedSince;
+  if (held < CONFIG_SHORT_PRESS_MS) return;  // todavía puede ser una pulsación corta
   if (held < CONFIG_PORTAL_HOLD_MS) {
     char line[24];
     snprintf(line, sizeof(line), "en %lu s (BOOT)", (CONFIG_PORTAL_HOLD_MS - held + 999) / 1000);
@@ -114,6 +130,16 @@ void onCommand(const uint8_t* payload, size_t length) {
   screen::commandDone(result);
   report::publishAck(result);
   if (result.ok) report::publishState();
+}
+
+// Lo mismo desde la app en la red local: el resultado vuelve en la respuesta HTTP. El estado
+// se publica igual al servidor (si está conectado) para que las demás sesiones lo vean.
+CommandResult onLocalCommand(const uint8_t* payload, size_t length) {
+  CommandResult result = commands::handle(payload, length);
+  if (!result.reply) return result;
+  screen::commandDone(result);
+  if (result.ok) report::publishState();
+  return result;
 }
 
 // El broker rechazó las credenciales varias veces: el dispositivo ya no existe en la app
@@ -175,6 +201,9 @@ void setup() {
   // Sin radio el gateway sigue conectado al servidor (para ver el error), pero los comandos fallan
   bool loraReady = remote_motor::begin();
   screen::begin(config, loraReady);
+
+  // Control desde la app en la misma red Wi-Fi, aunque no haya servidor ni internet
+  local_api::begin(config.deviceId, onLocalCommand);
 }
 
 void loop() {
@@ -190,6 +219,7 @@ void loop() {
   checkPortalButton();
   logWifiChanges();
   mqtt_link::loop();
+  local_api::loop();
   remote_motor::loop();
 
   // El motor o la conexión con el nodo cambiaron: avisar al servidor
