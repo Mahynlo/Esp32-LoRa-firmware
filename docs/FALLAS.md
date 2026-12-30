@@ -65,11 +65,11 @@ Nadie ve el motor: el nodo sabe en qué posición dejó el relé, no si el motor
 | **El firmware se congela** | El watchdog lo reinicia a los 30 s, con el relé apagado. Durante esos 30 s el motor sigue como estaba | Igual que arriba | Igual que arriba | ✅ |
 | **Se reinicia con el motor encendido** (p. ej. caída de voltaje al arrancar el motor) | Arranca apagado | Se entera en la siguiente consulta y publica el cambio | La app ve que el motor se apagó, pero **no sabe por qué**: el nodo no informa su motivo de reinicio | ⚠️ |
 | **La radio no inicia al arrancar** | LED parpadeando 10 s y reinicio, en ciclo. Relé apagado | Lo marca desconectado | Nodo desconectado | ✅ |
-| **Nodo desconectado con el motor encendido** | (según la causa, arriba) | Sigue informando `motor: true`, el último estado confirmado, junto a `nodeOnline: false` | La app puede mostrar "encendido" cuando ya se apagó | ⚠️ |
+| **Nodo desconectado con el motor encendido** | (según la causa, arriba) | Sigue informando `motor: true`, el último estado confirmado, junto a `nodeOnline: false` | La app muestra "Motor sin respuesta" en lugar de "encendido", pero el dato que recibe sigue siendo el último confirmado | ⚠️ |
 
 **Reglas propuestas para los ⚠️:**
 
-- Mientras el nodo esté desconectado, el gateway **no informa `motor`** (o lo informa como desconocido). La app debe mostrar "estado desconocido", no el último valor.
+- Mientras el nodo esté desconectado, el gateway **no informa `motor`** (o lo informa como desconocido). La app ya lo trata así ("Motor sin respuesta"); falta el gateway.
 - El nodo incluye en su respuesta una señal de **"me reinicié"** (y el motivo), para que el gateway la pase al servidor y la app pueda avisar "el motor se apagó porque el nodo se reinició".
 
 ## 4. Falla el enlace LoRa
@@ -108,9 +108,9 @@ El gateway y el nodo funcionan y se oyen, pero el gateway no llega al servidor: 
 | Situación | Nodo | Gateway | Servidor y app | Estado |
 |---|---|---|---|---|
 | **Corte corto** (reinicio del router o de la API) | No se entera | Reconecta solo: Wi-Fi automático y MQTT con espera creciente (1 s → 30 s). Sigue consultando al nodo | Lo ve desconectado y luego en línea | ✅ |
-| **Corte largo con el motor encendido** | No se entera: sigue oyendo al gateway | **Deja el motor encendido sin límite de tiempo** | No puede apagarlo: la app rechaza el comando porque el gateway no está conectado | ❌ |
+| **Corte largo con el motor encendido** | No se entera: sigue oyendo al gateway | **Deja el motor encendido sin límite de tiempo** | Desde fuera no se puede apagar: el servidor no tiene al gateway. Sí desde la misma red Wi-Fi con el [control local](LOCAL.md), si sigue habiendo router | ❌ |
 | **Llega un comando atrasado al reconectar** | — | Lo rechaza si tiene más de 30 s. Solo puede revisarlo si tiene la hora (NTP, es decir, con internet) | La app recibe "Comando vencido" | ⚠️ |
-| **El servidor se cae y nadie puede dar órdenes** | — | Acepta órdenes de la app en la misma red Wi-Fi ([control local](LOCAL.md)) | La app Android ofrece el control local | ⚠️ Hace falta el router y haber guardado antes la clave |
+| **El servidor se cae y nadie puede dar órdenes** | — | Acepta órdenes de la app en la misma red Wi-Fi ([control local](LOCAL.md)) | La app Android pasa sola a la red local, con el mismo botón | ⚠️ Hace falta el router y haber guardado antes la clave |
 
 ### Regla propuesta: apagar si se pierde el servidor
 
@@ -149,7 +149,7 @@ Como cada parte decide con lo que ve, las fallas combinadas se resuelven con las
 |---|---|---|
 | **Gateway y servidor caídos** | El nodo apaga a los 3 min | ✅ |
 | **Servidor caído y luego se corta el LoRa** | El nodo apaga a los 3 min del corte de LoRa | ✅ |
-| **Servidor caído, LoRa bien, motor encendido** | El motor sigue encendido (es el ❌ de la [sección 6](#6-falla-el-wi-fi-o-el-servidor)) | ❌ |
+| **Servidor caído, LoRa bien, motor encendido** | El motor sigue encendido, aunque se puede apagar desde la misma red Wi-Fi (es el ❌ de la [sección 6](#6-falla-el-wi-fi-o-el-servidor)) | ❌ |
 | **Apagón general** (todo sin corriente) | El relé se suelta. Al volver, todo arranca con el motor apagado; el gateway reconecta e informa `POWERON` | ✅ |
 | **Apagón solo en el nodo, con una orden de encender en camino** | La orden falla con error; al volver el nodo, arranca apagado y no la "recuerda" | ✅ |
 | **Nodo desconectado y el servidor se cae** | Al reconectar, el gateway publica el estado actual (`nodeOnline: false`) | ✅ |

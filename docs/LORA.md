@@ -5,7 +5,7 @@ App ──HTTPS──▶ broker_api ──MQTT (wss)──▶ GATEWAY ──LoRa
                     ◀──────── ack ────────────┘ ◀──── confirmación ────┘
 ```
 
-- **Gateway** (`pio run -e gateway`): el ESP32 con Wi-Fi. Es el "dispositivo" que se vincula en la app. Recibe el comando `motor` por MQTT, lo envía al nodo y responde el `ack` al servidor cuando el nodo lo confirma.
+- **Gateway** (`pio run -e gateway`): el ESP32 con Wi-Fi. Es el "dispositivo" que se vincula en la app. Recibe el comando `motor` por MQTT, lo envía al nodo y responde el `ack` al servidor cuando el nodo lo confirma. También lo recibe directo de la app en la misma red Wi-Fi ([LOCAL.md](LOCAL.md)); el enlace LoRa es el mismo en los dos casos.
 - **Nodo** (`pio run -e nodo`): el ESP32 junto al motor, con el relé. Sin Wi-Fi: solo escucha al gateway por LoRa.
 
 Parámetros de radio: `include/lora_config.h`. Pines y cableado: [CABLEADO.md](CABLEADO.md). Código del enlace: `src/lora/` (compartido), `src/gateway/remote_motor.cpp` y `src/nodo/main.cpp`; cómo encajan, en [ARQUITECTURA.md](ARQUITECTURA.md#6-enlace-lora-compartido).
@@ -31,7 +31,7 @@ Cualquiera con un módulo LoRa de 915 MHz puede oír y transmitir en la misma fr
 2. **Reto del nodo contra la repetición**: cada respuesta del nodo trae un número al azar (reto). Un comando `SET_MOTOR` solo se acepta con el **último** reto, que **vence a los 15 s** y **se usa una vez**. Quien grabe un comando por radio y lo reenvíe después no logra nada. Si el reto que tenía el gateway ya venció, el nodo responde con uno nuevo y el gateway repite el comando solo (dos idas y vueltas, ~1,5 s).
 3. **Ids de petición**: el gateway solo acepta la respuesta con el id de su petición (no se le puede colar una respuesta vieja), y el nodo reconoce un reintento por su id y no ejecuta dos veces.
 4. **Estado seguro**: el relé arranca apagado. Si el nodo pasa **3 minutos** sin noticias del gateway (`NODE_FAILSAFE_TIMEOUT_MS`), apaga el motor.
-5. El servidor sigue validando todo antes (lista blanca, sesión, dueño del dispositivo) y el gateway descarta comandos repetidos o vencidos.
+5. Antes de llegar a la radio, la orden ya se validó: en el servidor (lista blanca, sesión, dueño del dispositivo) o, por la red local, con la firma de la clave del equipo. Además, el gateway descarta comandos repetidos o vencidos.
 
 ### La clave
 
@@ -83,7 +83,8 @@ Gateway:
 Nodo:
 
 ```
-[boot] Nodo del motor, firmware 0.4.0
+[boot] Nodo del motor, firmware 0.5.0
+[lcd] Pantalla 16x2 en la dirección 0x27
 [lora] Radio lista: 915.0 MHz, SF9, 10 dBm
 [boot] Esperando al gateway...
 [motor] ENCENDIDO | RSSI -48 dBm | SNR 9.5 dB

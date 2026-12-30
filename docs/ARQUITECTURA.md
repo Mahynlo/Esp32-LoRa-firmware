@@ -12,6 +12,7 @@ Los diagramas están en Mermaid: GitHub los dibuja solo; en VS Code hace falta l
 - [6. Enlace LoRa compartido](#6-enlace-lora-compartido)
 - [7. Lo que se comparte con broker_api](#7-lo-que-se-comparte-con-broker_api)
 - [8. Dónde cambiar cada cosa](#8-dónde-cambiar-cada-cosa)
+- [9. Tamaño del firmware y memoria](#9-tamaño-del-firmware-y-memoria)
 
 ## 1. El sistema completo
 
@@ -24,9 +25,10 @@ flowchart LR
     NODO -. "confirmación" .-> GW
     GW -. "ack y estado" .-> API
     API -. "estado en vivo" .-> APP
+    APP -- "misma red Wi-Fi, sin servidor<br/>HTTP firmado" --> GW
 ```
 
-Este proyecto contiene los dos firmwares de la derecha. La app y el servidor están en el proyecto **broker_api**.
+Este proyecto contiene los dos firmwares de la derecha. El servidor es el proyecto **broker_api** y la app, **React_Multiplatform_Starter**. El camino directo de la app al gateway está en [LOCAL.md](LOCAL.md).
 
 | Equipo | Tiene Wi-Fi | Qué hace |
 |---|---|---|
@@ -169,7 +171,8 @@ En cada vuelta (cada ~10 ms), en este orden:
 4. `local_api::loop` — ejecuta la orden que haya llegado por la red local.
 5. `remote_motor::loop` — cada 20 s consulta al nodo.
 6. Si cambió el motor o la conexión del nodo: actualiza el LED y publica el estado.
-7. Cada 30 s publica el estado aunque nada cambie (latido).
+7. `screen::loop` — actualiza la pantalla, si hay.
+8. Cada 30 s publica el estado aunque nada cambie (latido).
 
 ### Dos hilos, una cola
 
@@ -254,6 +257,8 @@ Si algo falla:
 | Se perdió la respuesta del nodo | El gateway reintenta con el mismo id; el nodo lo reconoce y repite la respuesta sin mover el relé otra vez |
 | Comando repetido, vencido o desconocido | `commands` lo descarta o responde con error, sin usar la radio |
 
+**Por la red local** el recorrido es el mismo desde `commands::handle`: la orden llega por HTTP a `local_api`, pasa al loop por su cola y entra por `onLocalCommand` de `main.cpp`. El resultado vuelve en la respuesta HTTP en lugar de un ack, y el estado se publica también al servidor si está conectado.
+
 ## 6. Enlace LoRa compartido
 
 `src/lora/` tiene dos capas; el detalle del formato y la seguridad está en [LORA.md](LORA.md).
@@ -300,6 +305,7 @@ El firmware y broker_api son proyectos separados que tienen que coincidir en est
 | Cambiar el latido, el servidor por defecto o los tiempos del botón BOOT | `include/gateway_config.h` | Gateway |
 | Aceptar un comando nuevo de la app | `src/gateway/commands.cpp` (lista blanca) y broker_api | Gateway |
 | Agregar un dato al estado que ve la app | `src/gateway/report.cpp` y broker_api | Gateway |
+| Cambiar el control local (protocolo, firma) | `src/gateway/local_api.cpp`, `LOCAL_API_*` en `include/gateway_config.h` y, en la app, `src/lib/localProtocol.ts`; documentarlo en [LOCAL.md](LOCAL.md) | Gateway y app |
 | Agregar un campo al portal | `src/gateway/provisioning.cpp` y `config_store` | Gateway |
 | Agregar un mensaje LoRa nuevo | `src/lora/protocol.h`, luego `gateway/remote_motor.cpp` y `nodo/main.cpp`; documentarlo en [LORA.md](LORA.md) | **Los dos** |
 | Cambiar cómo se maneja el relé | `src/nodo/main.cpp` (`setMotor`) | Nodo |
@@ -307,3 +313,35 @@ El firmware y broker_api son proyectos separados que tienen que coincidir en est
 | Cambiar el cifrado o el formato de la trama | `src/lora/secure_link.cpp` y `LORA_PROTOCOL_VERSION` | **Los dos** |
 
 Después de cualquier cambio, `pio run` compila los dos firmwares y avisa si algo quedó roto.
+
+## 9. Tamaño del firmware y memoria
+
+Medido con la versión 0.5.0 (diciembre de 2026). `pio run` muestra los totales al final de cada compilación.
+
+| Firmware | Flash usada | Espacio por app | Uso | RAM fija |
+|---|---|---|---|---|
+| **gateway** | 1 242 237 bytes | 1 966 080 bytes (`min_spiffs.csv`) | **63 %** | 55 224 de 327 680 bytes (17 %) |
+| **nodo** | 337 085 bytes | 1 310 720 bytes (tabla por defecto) | **26 %** | 24 140 de 327 680 bytes (7 %) |
+
+### Qué ocupa el gateway
+
+Valores aproximados, sumados por librería a partir de `.pio/build/gateway/firmware.map`:
+
+| Parte | Flash |
+|---|---|
+| Wi-Fi | 290 KB |
+| Cifrado (TLS: HTTPS y MQTT seguro) | 150 KB |
+| Red (TCP/IP) | 108 KB |
+| Portal de configuración (WiFiManager y su servidor web) | 83 KB |
+| Código propio (`src/`), con los certificados de `ca_cert.h` | 62 KB |
+| LoRa (RadioLib) | 25 KB |
+| Descubrimiento en la red local (mDNS) | 25 KB |
+| Resto: sistema del ESP32, librería de C, drivers, cliente MQTT, etc. | unos 490 KB |
+
+El código propio es cerca del 5 %; casi todo lo demás es la base de cualquier ESP32 con Wi-Fi y conexión segura.
+
+### Margen para crecer
+
+- **Flash**: quedan unos 720 KB por app en el gateway y unos 970 KB en el nodo.
+- **OTA** (actualizar por la red): las tablas de particiones ya reservan dos espacios iguales para la app, pero el firmware **aún no la implementa**. Pasar a una tabla de una sola app, como `huge_app.csv`, daría más espacio y quitaría esa posibilidad.
+- **RAM del gateway**: es el límite a vigilar. La tabla solo cuenta la reservada al compilar; Wi-Fi, TLS y el control local piden más durante el uso. **Falta medir la libre en el equipo real**, por ejemplo mostrando `ESP.getFreeHeap()` y `ESP.getMinFreeHeap()` en el monitor serie.

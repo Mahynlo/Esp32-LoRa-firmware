@@ -121,12 +121,14 @@ La pantalla trae soldado atrás un módulo **PCF8574**: un expansor que recibe l
 | LoRa TXEN | 25 | D25 | Salida | Switch de RF (manejado por RadioLib) |
 | LoRa RXEN | 32 | D32 | Salida | Switch de RF (manejado por RadioLib) |
 | Relé In1 | 16 | D16 | Salida | Activo en bajo |
-| Relé In2 | 17 | D17 | Salida | Activo en bajo |
+| Relé In2 | 17 | D17 | Salida | Cableado, pero el firmware aún no lo usa (solo In1) |
 | LCD SDA | 21 | D21 | Bidireccional | Datos I2C (pin SDA por defecto del ESP32) |
 | LCD SCL | 22 | D22 | Salida | Reloj I2C (pin SCL por defecto del ESP32) |
+| LED de estado | 2 | (en la placa) | Salida | LED azul de la placa: estado del motor. Sin cable |
+| Botón BOOT | 0 | (en la placa) | Entrada | Solo lo usa el gateway: clave local, portal y borrado. Sin cable |
 | LoRa DIO2 | — | — | — | No se conecta |
 
-Libres para uso futuro: D13, D12, D14, D15, D2, D4 y las entradas D34, D35, VP, VN. El bus I2C (D21/D22) admite más dispositivos con otra dirección (un sensor, un reloj RTC), conectados en paralelo a los mismos cables.
+Libres para uso futuro: D13, D12, D14, D15, D4 y las entradas D34, D35, VP, VN. El bus I2C (D21/D22) admite más dispositivos con otra dirección (un sensor, un reloj RTC), conectados en paralelo a los mismos cables.
 
 ---
 
@@ -353,7 +355,7 @@ La pantalla alterna **páginas** cada 3 s. Cuando pasa algo (llega una orden, ca
 
 | Página | Renglón 1 | Renglón 2 |
 |---|---|---|
-| Motor | `Motor: ENCENDIDO` / `Motor: APAGADO` / `Motor: sin dato` | `fw 0.4.0  3h12m` (versión y tiempo encendido) |
+| Motor | `Motor: ENCENDIDO` / `Motor: APAGADO` / `Motor: sin dato` | `fw 0.5.0  3h12m` (versión y tiempo encendido) |
 | Nodo | `Nodo LoRa: OK` | `-82dBm SNR 7.5` (cómo oye el gateway al nodo) |
 | | `Nodo: buscando` / `Nodo: sin resp.` | `sin respuesta aun` / `revisa el nodo` |
 | | `LoRa: ERROR` | `revisa cableado` (el módulo LoRa del gateway no respondió al arrancar) |
@@ -365,11 +367,13 @@ Avisos:
 
 | Cuándo | Aviso |
 |---|---|
-| Llega una orden de la app | `Orden: ENCENDER` / `enviando al nodo...` |
+| Llega una orden de la app (por el servidor o la red local) | `Orden: ENCENDER` / `enviando al nodo...` |
 | El nodo la confirma | `Motor ENCENDIDO` / `confirmado nodo` (o `Comando OK` si el motor ya estaba así) |
 | Falla | `Comando: ERROR` y el motivo desplazándose (el mismo que ve la app) |
 | El nodo se conecta o deja de responder | `Nodo conectado` con su señal / `Nodo sin resp.` |
-| BOOT presionado con el equipo funcionando | `Abrir portal` / `en 3 s (BOOT)` (cuenta regresiva) |
+| BOOT pulsado menos de 1 s | `Clave: ABCD-EFGH` / `JKMN-PQRS` durante 45 s: clave del [control local](LOCAL.md) |
+| BOOT mantenido más de 1 s | `Abrir portal` / `en 3 s (BOOT)` (cuenta regresiva; a los 5 s abre el portal) |
+| BOOT soltado antes de los 5 s | `BOOT soltado` / `no se abre el portal` |
 
 **Portal de configuración** (equipo nuevo o BOOT 5 s): alterna `Red de config:` / `ESP32-LORA-XXXX`, `Clave de la red:` / la clave del equipo y `Luego abre:` / `192.168.4.1`. Al guardar muestra `Conectando WiFi`, `Vinculando...` y el resultado (`Vinculado OK` o el error). Para no mostrar la clave en la pantalla: `LCD_SHOW_PORTAL_PASSWORD 0` en `include/gateway_config.h`.
 
@@ -380,7 +384,7 @@ Avisos:
 | Motor | `Motor: ENCENDIDO` / `Motor: APAGADO` | `Gateway OK 12s` (hace cuánto habló) / `Sin gw hace 1m05s` / `esperando gw...` |
 | Señal | `Senal gateway` | `-80dBm SNR 6.8` (cómo oye el nodo al gateway) |
 | Seguridad (motor encendido) | `Sin gw se apaga` | `en 2m48s` (cuenta regresiva del apagado por seguridad; vuelve a 3 min con cada mensaje del gateway) |
-| Equipo (motor apagado) | `Nodo fw 0.4.0` | `activo 3h12m` |
+| Equipo (motor apagado) | `Nodo fw 0.5.0` | `activo 3h12m` |
 
 Avisos: `Motor ENCENDIDO` / `orden del gateway` al recibir una orden, y `Motor APAGADO` / `por seguridad: sin gateway` si se apagó solo. Si el módulo LoRa no responde al arrancar: `LoRa: ERROR` / `reinicio en 10 s`.
 
